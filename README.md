@@ -1,0 +1,1 @@
+# SOC Playbook - Wazuh OT/ICS Rules & Decoders\n\nGitOps managed Wazuh customizations for homelab RKE2 cluster.\nFocus: Reduce false positives, improve OT-relevant detection.\n\n## Structure\n- wazuh/ot-rules/ : Custom decoders and rules\n- ansible/ : Playbooks to deploy and track changes\n\n## History\nAll changes tracked in git for audit and rollback.
