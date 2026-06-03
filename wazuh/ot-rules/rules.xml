@@ -1,0 +1,70 @@
+<!-- Optimized Wazuh Rules for OT/ICS and RKE2 False Positive Reduction
+     soc-playbook/wazuh/ot-rules/rules.xml
+     Justification: 
+     - Reduces noise from legitimate OT polling and K8s events
+     - Fills gap in OT protocol specific detection
+     - Addresses agent check-in and indexer pressure related FPs from security report
+     These rules use the new decoders and add if conditions for known good sources.
+-->
+<group name="ot,ics,modbus">
+  <rule id="100001" level="3">
+    <if_sid>100000</if_sid> <!-- assume base modbus rule -->
+    <decoded_as>ot-modbus</decoded_as>
+    <field name="function">1|2|3|4|5|6|15|16</field> <!-- common read/write -->
+    <description>OT Modbus traffic detected - $(direction) function $(function)</description>
+    <options>no_email_alert</options>
+  </rule>
+
+  <!-- Suppress known good polling from OT assets (example IPs from homelab) -->
+  <rule id="100002" level="0">
+    <if_sid>100001</if_sid>
+    <srcip>192.168.20.0/24</srcip>
+    <description>Legitimate OT Modbus polling from cluster network - suppress FP</description>
+    <options>no_email_alert</options>
+  </rule>
+</group>
+
+<group name="ot,dnp3">
+  <rule id="100003" level="3">
+    <if_sid>100000</if_sid>
+    <decoded_as>ot-dnp3</decoded_as>
+    <description>OT DNP3 traffic detected - $(direction) $(function)</description>
+  </rule>
+
+  <rule id="100004" level="0">
+    <if_sid>100003</if_sid>
+    <srcip>192.168.20.0/24</srcip>
+    <description>Legitimate DNP3 from RKE2 OT segment - suppress FP</description>
+    <options>no_email_alert</options>
+  </rule>
+</group>
+
+<group name="rke2,container,noise">
+  <!-- Reduce FP from container lifecycle in RKE2 (common in cluster) -->
+  <rule id="100005" level="2">
+    <if_sid>100000</if_sid>
+    <decoded_as>rke2-container-event</decoded_as>
+    <field name="status">success</field>
+    <description>RKE2 container/pod $(action) event for $(name) - low severity</description>
+    <options>no_email_alert</options>
+  </rule>
+
+  <!-- Gap filler: OT asset heartbeat / check-in rule with higher threshold -->
+  <rule id="100006" level="5">
+    <if_sid>100500</if_sid> <!-- base agent check-in rule -->
+    <match>check-in|heartbeat|last keep alive</match>
+    <time>5m</time> <!-- only alert if persistent over 5m -->
+    <description>Persistent Wazuh agent check-in issue on RKE2 node - possible indexer pressure or network</description>
+    <options>alert_by_email</options>
+  </rule>
+</group>
+
+<!-- Additional OT gap: New rule for industrial protocol anomalies -->
+<group name="ot,ics,anomaly">
+  <rule id="100007" level="8">
+    <if_sid>100001,100003</if_sid>
+    <match>function=.*(unknown|invalid|error)</match>
+    <description>OT protocol anomaly or invalid function code detected</description>
+    <options>alert_by_email</options>
+  </rule>
+</group>

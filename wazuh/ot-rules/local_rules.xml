@@ -1,0 +1,11 @@
+<!-- Local overrides and custom OT rules - deployed via Ansible to manager
+     This allows per-environment tuning without modifying core rules.
+-->
+<group name="local,ot">
+  <!-- Example: Whitelist specific OT asset for certain alerts -->
+  <rule id="100010" level="0">
+    <if_sid>100002,100004</if_sid>
+    <srcip>192.168.20.105</srcip> <!-- example OT PLC or HMI IP -->
+    <description>Whitelisted OT asset - suppress all related FPs</description>
+  </rule>
+</group>

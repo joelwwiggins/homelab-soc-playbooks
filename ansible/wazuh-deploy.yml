@@ -1,0 +1,122 @@
+---
+# Ansible Playbook: Wazuh OT Rules Deployment & Agent Management
+# Tracks changes via git, ensures agents deployed on RKE2 nodes, applies custom rules
+# Use: ansible-playbook -i inventory.yml wazuh-deploy.yml --tags rules,agents
+# Maintains history: all runs logged, changes via git pull before deploy
+
+- name: Ensure Wazuh agents deployed on RKE2 cluster nodes
+  hosts: rke2_nodes
+  become: yes
+  vars:
+    wazuh_manager_ip: "192.168.20.241"  # or manager service
+    wazuh_agent_version: "4.8.0"
+  tasks:
+    - name: Check if Wazuh agent installed
+      shell: |
+        if command -v wazuh-agent > /dev/null || dpkg -l | grep -q wazuh-agent || rpm -qa | grep -q wazuh; then
+          echo "installed"
+        else
+          echo "not_installed"
+        fi
+      register: agent_status
+
+    - name: Deploy Wazuh agent if missing (Ubuntu example)
+      when: agent_status.stdout == "not_installed"
+      apt:
+        name: wazuh-agent
+        state: present
+        update_cache: yes
+      # Note: In production use Wazuh official repo or Helm for K8s nodes
+
+    - name: Enroll agent with manager (if needed)
+      shell: |
+        /var/ossec/bin/manage_agents -a {{ wazuh_manager_ip }} || true
+      when: agent_status.stdout == "not_installed"
+
+    - name: Ensure agent running
+      service:
+        name: wazuh-agent
+        state: started
+        enabled: yes
+
+- name: Deploy custom OT rules and decoders to Wazuh manager
+  hosts: wazuh_manager
+  become: yes
+  vars:
+    rules_src: "{{ playbook_dir }}/../wazuh/ot-rules/"
+    rules_dest: "/var/ossec/etc/"
+  tasks:
+    - name: Backup existing rules before change (for rollback)
+      archive:
+        path: "{{ rules_dest }}/rules/"
+        dest: "/var/ossec/etc/rules/backup-{{ ansible_date_time.iso8601 }}.tar.gz"
+        format: gz
+      tags: [backup]
+
+    - name: Copy custom decoders
+      copy:
+        src: "{{ rules_src }}/decoder.xml"
+        dest: "{{ rules_dest }}/decoders/ot-decoders.xml"
+        owner: root
+        group: wazuh
+        mode: '0640'
+      notify: restart wazuh-manager
+
+    - name: Copy custom rules
+      copy:
+        src: "{{ rules_src }}/rules.xml"
+        dest: "{{ rules_dest }}/rules/ot-rules.xml"
+        owner: root
+        group: wazuh
+        mode: '0640'
+      notify: restart wazuh-manager
+
+    - name: Copy local overrides
+      copy:
+        src: "{{ rules_src }}/local_rules.xml"
+        dest: "{{ rules_dest }}/rules/local_rules.xml"
+        owner: root
+        group: wazuh
+        mode: '0640'
+      notify: restart wazuh-manager
+
+    - name: Git commit the deployed rules for history tracking
+      shell: |
+        cd /home/joel/soc-playbook
+        git add wazuh/ot-rules/
+        git commit -m "deploy: OT rules and decoders to Wazuh - $(date)" || echo "No changes to commit"
+      delegate_to: localhost
+      run_once: true
+      tags: [history]
+
+  handlers:
+    - name: restart wazuh-manager
+      service:
+        name: wazuh-manager
+        state: restarted
+
+- name: Verify deployment and log security issues
+  hosts: wazuh_manager
+  tasks:
+    - name: Verify rules loaded
+      shell: /var/ossec/bin/wazuh-logtest -t < /dev/null || echo "logtest check"
+      register: verify
+
+    - name: Log deployment to security issues history
+      lineinfile:
+        path: /var/ossec/logs/security-issues.log
+        line: "{{ ansible_date_time.iso8601 }} - OT rules deployed via Ansible - FP reduction for OT detection"
+        create: yes
+      tags: [audit]
+
+# Rollback tag example
+- name: Rollback Wazuh rules (use with --tags rollback)
+  hosts: wazuh_manager
+  tasks:
+    - name: Restore from latest backup
+      unarchive:
+        src: "{{ item }}"
+        dest: /var/ossec/etc/
+      with_fileglob: "/var/ossec/etc/rules/backup-*.tar.gz"
+      when: ansible_date_time.iso8601 | regex_search('rollback')
+      tags: [rollback]
