@@ -1,0 +1,40 @@
+---
+# Wazuh Optimize Role - Deploys custom OT/ICS rules and enforces desired state
+
+- name: Ensure Wazuh directories exist
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: wazuh
+    mode: '0750'
+  loop:
+    - /var/ossec/etc/rules
+    - /var/ossec/etc/decoders
+
+- name: Deploy custom decoders
+  copy:
+    src: decoder.xml
+    dest: /var/ossec/etc/decoders/ot-decoders.xml
+    owner: root
+    group: wazuh
+    mode: '0640'
+  notify: restart wazuh-manager
+
+- name: Deploy custom rules
+  copy:
+    src: rules.xml
+    dest: /var/ossec/etc/rules/ot-rules.xml
+    owner: root
+    group: wazuh
+    mode: '0640'
+  notify: restart wazuh-manager
+
+- name: Deploy local overrides
+  copy:
+    src: local_rules.xml
+    dest: /var/ossec/etc/rules/local_rules.xml
+    owner: root
+    group: wazuh
+    mode: '0640'
+  notify: restart wazuh-manager

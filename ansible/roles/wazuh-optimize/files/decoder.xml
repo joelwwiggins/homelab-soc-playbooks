@@ -1,0 +1,25 @@
+<!-- OT/ICS Protocol Decoders for Wazuh - soc-playbook
+     Purpose: Improve parsing of OT protocols (Modbus, DNP3, BACnet) to reduce generic false positives
+     and enable more precise OT-relevant rules.
+     Location: Deploy to /var/ossec/etc/decoders/ot-decoders.xml on Wazuh manager
+-->
+<decoder name="ot-modbus">
+  <program_name>modbus</program_name>
+  <prematch>^Modbus request|Modbus response</prematch>
+  <regex>^Modbus (request|response) from (\S+) to (\S+) function=(\d+) unit=(\d+)</regex>
+  <order>direction,src,dst,function,unit</order>
+</decoder>
+
+<decoder name="ot-dnp3">
+  <program_name>dnp3</program_name>
+  <prematch>^DNP3</prematch>
+  <regex>^DNP3 (request|response) src=(\S+) dst=(\S+) function=(\w+)</regex>
+  <order>direction,src,dst,function</order>
+</decoder>
+
+<decoder name="rke2-container-event">
+  <program_name>containerd|kubelet</program_name>
+  <prematch>^containerd|kubelet.*(start|stop|restart)</prematch>
+  <regex>^.*(container|pod) (\S+) (start|stop|restart) (success|failed)</regex>
+  <order>resource,name,action,status</order>
+</decoder>
